@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>把烦恼丢进水里</title>
+
+<style>
+  body{
+    margin:0;
+    font-family: "PingFang SC","Microsoft YaHei",sans-serif;
+    background: linear-gradient(#bfe6ff, #6fb7e9);
+    overflow:hidden;
+    text-align:center;
+  }
+
+  h1{
+    color:white;
+    margin-top:20px;
+  }
+
+  #ui{
+    position:absolute;
+    top:80px;
+    width:100%;
+    z-index:10; /* 关键：让输入框永远在最上层 */
+  }
+
+  input{
+    padding:12px;
+    width:320px;
+    max-width:70vw;
+    border-radius:10px;
+    border:none;
+    font-size:16px;
+    outline:none;
+  }
+
+  button{
+    padding:12px 18px;
+    border:none;
+    border-radius:10px;
+    background:#ffffff;
+    cursor:pointer;
+    font-size:16px;
+    margin-left:8px;
+  }
+
+  canvas{
+    position:absolute;
+    left:0;
+    top:0;
+    pointer-events:none; /* 关键：画布不挡住输入 */
+  }
+</style>
+</head>
+
+<body>
+  <h1>把烦心事丢进水里</h1>
+
+  <div id="ui">
+    <input id="worry" placeholder="写下此刻困扰你的事…" />
+    <button id="throwBtn">丢进水中</button>
+  </div>
+
+  <canvas id="lake"></canvas>
+
+<script>
+  const canvas = document.getElementById("lake");
+  const ctx = canvas.getContext("2d");
+
+  function resizeCanvas(){
+    canvas.width = window.innerWidth;
+    canvas.height = window.innerHeight;
+  }
+  resizeCanvas();
+  window.addEventListener("resize", resizeCanvas);
+
+  const worryInput = document.getElementById("worry");
+  const throwBtn = document.getElementById("throwBtn");
+
+  let ripples = [];
+  let stone = null;
+
+  let textFade = 0;
+  let currentText = "";
+  let comfortTexts = [];
+
+  function throwStone(){
+    const text = worryInput.value.trim();
+    if(!text) return;
+
+    currentText = text;
+    textFade = 1;
+    comfortTexts = []; // 新石子出现时，先清掉旧的安抚语
+
+    stone = {
+      x: canvas.width / 2,
+      y: -150,
+      vy: 8
+    };
+
+    worryInput.value = "";
+    worryInput.blur(); // 可选：丢完收起光标（更像“仪式感”）
+  }
+
+  throwBtn.addEventListener("click", throwStone);
+
+  // 允许按回车丢石子
+  worryInput.addEventListener("keydown", (e) => {
+    if(e.key === "Enter"){
+      e.preventDefault();
+      throwStone();
+    }
+  });
+
+  function drawWater(){
+    // 水面在下半屏
+    ctx.fillStyle = "#4da6d9";
+    ctx.fillRect(0, canvas.height/2, canvas.width, canvas.height/2);
+  }
+
+  function update(){
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+    drawWater();
+
+    // 石子下落
+    if(stone){
+      stone.y += stone.vy;
+
+      ctx.beginPath();
+      ctx.arc(stone.x, stone.y, 8, 0, Math.PI*2);
+      ctx.fillStyle = "#444";
+      ctx.fill();
+
+      if(stone.y >= canvas.height/2){
+        ripples.push({ x: stone.x, y: canvas.height/2, r: 12, alpha: 1 });
+        stone = null;
+      }
+    }
+
+    // 涟漪
+    for(let i = ripples.length - 1; i >= 0; i--){
+      const rp = ripples[i];
+      rp.r += 2.4;
+      rp.alpha -= 0.012;
+
+      ctx.beginPath();
+      ctx.arc(rp.x, rp.y, rp.r, 0, Math.PI*2);
+      ctx.strokeStyle = `rgba(255,255,255,${Math.max(rp.alpha,0)})`;
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      // 透明到看不见就移除，避免数组无限长
+      if(rp.alpha <= 0){
+        ripples.splice(i, 1);
+      }
+    }
+
+    // 烦恼文字淡出
+    if(currentText){
+      textFade -= 0.002;
+      ctx.fillStyle = `rgba(255,255,255,${Math.max(textFade,0)})`;
+      ctx.font = "24px sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText(currentText, canvas.width/2, canvas.height/2 - 50);
+
+      if(textFade <= 0){
+        currentText = "";
+
+        const messages = [
+  "它已经沉到湖底了。",
+  "你不需要一直抱着它。",
+  "今晚先休息一下吧。",
+  "这件事可以慢慢来。",
+  "你已经尽力了。",
+  "有些事放下并不是逃避。",
+  "明天会比现在清一点。",
+  "你可以先呼吸一下。"
+];
+
+        // 随机打乱并取前 3 句
+        const shuffled = messages.slice().sort(() => Math.random() - 0.5);
+        comfortTexts = shuffled.slice(0, 3);
+      }
+
+    }  // 关闭 currentText 的 if
+
+    // 安抚文字（一直显示到下一次丢石子）
+    if(comfortTexts.length){
+      ctx.fillStyle = "rgba(255,255,255,0.92)";
+      ctx.font = "20px sans-serif";
+      ctx.textAlign = "center";
+
+      const startY = canvas.height/2 + 35; // 第一行位置
+      const lineGap = 28;                 // 行距
+
+      comfortTexts.forEach((line, idx) => {
+        ctx.fillText(line, canvas.width/2, startY + idx * lineGap);
+      });
+    }
+
+    // ✅ 关键：动画循环必须放在 update 最后，且不受任何 if 影响
+    requestAnimationFrame(update);
+  }
+
+  update();
+</script>
+
+</body>
+</html>
